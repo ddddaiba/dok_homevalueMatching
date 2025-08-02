@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>家づくり 価値観チェックリスト (機能追加・最終版)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        /* Tailwind CSSでは表現しにくい特殊なスタイル */
+        .star-rating input[type="radio"] { display: none; }
+        .star-rating label { transition: color 0.2s; }
+        .star-rating-green input[type="radio"]:checked ~ label,
+        .star-rating-green label:hover,
+        .star-rating-green label:hover ~ label { color: #10B981; }
+        .star-rating-orange input[type="radio"]:checked ~ label,
+        .star-rating-orange label:hover,
+        .star-rating-orange label:hover ~ label { color: #F97316; }
+        tr { transition: background-color 0.3s ease-in-out; }
+        
+        /* ★ツールチップ用のスタイル */
+        .tooltip-container {
+            position: relative;
+            display: inline-flex;
+            align-items: center;
+            margin-left: 8px;
+        }
+        .tooltip-text {
+            visibility: hidden;
+            opacity: 0;
+            width: 250px;
+            background-color: #333;
+            color: #fff;
+            text-align: center;
+            border-radius: 6px;
+            padding: 8px;
+            position: absolute;
+            z-index: 1;
+            bottom: 125%;
+            left: 50%;
+            transform: translateX(-50%);
+            transition: opacity 0.3s;
+            font-size: 0.875rem;
+            font-weight: normal;
+        }
+        .tooltip-text::after {
+            content: "";
+            position: absolute;
+            top: 100%;
+            left: 50%;
+            margin-left: -5px;
+            border-width: 5px;
+            border-style: solid;
+            border-color: #333 transparent transparent transparent;
+        }
+        .tooltip-container:hover .tooltip-text {
+            visibility: visible;
+            opacity: 1;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-gray-800">
+
+    <div class="max-w-4xl mx-auto my-8 p-6 bg-white rounded-xl shadow-lg">
+
+        <h1 class="text-3xl font-bold text-center text-gray-700">家づくり 価値観チェックリスト</h1>
+
+        <details class="my-6 bg-slate-50 p-4 rounded-lg cursor-pointer">
+            <summary class="font-semibold text-gray-700">▼ 使い方ガイド</summary>
+            <div class="mt-4 space-y-2 text-sm text-gray-600">
+                <p><strong>ステップ1：優先順位を決める</strong><br>各項目の左端にあるハンドルを掴んでドラッグ＆ドロップし、あなたが重視する順番に並び替えます。</p>
+                <p><strong>ステップ2：評価を入力する</strong><br>「あなた」と「パートナー」の列で、それぞれの考えに近い星の数をクリックします。（★5が最高評価）</p>
+                <p><strong>ステップ3：結果を確認する</strong><br>入力すると、合計点や一致度（●▲×）、レーダーチャートが自動で更新されます。行の背景色で、二人の意見の近さが一目で分かります。</p>
+                <p><strong>ステップ4：話し合う</strong><br>結果を元に、特に意見が違った項目（背景が赤色の行など）について、お互いの考えや理由を話し合ってみましょう。</p>
+            </div>
+        </details>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left">
+                <thead class="bg-slate-200">
+                    <tr>
+                        <th class="p-2 w-12 rounded-tl-lg"></th>
+                        <th class="p-4">項目</th>
+                        <th class="p-4 text-center">あなた</th>
+                        <th class="p-4 text-center">パートナー</th>
+                        <th class="p-4 text-center rounded-tr-lg">一致度</th>
+                    </tr>
+                </thead>
+                <tbody id="checklist-body"></tbody>
+            </table>
+        </div>
+
+        <div class="mt-8">
+            <h2 class="text-2xl font-bold text-center text-gray-700 mb-4">チェック結果</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div class="bg-green-100 p-4 rounded-lg flex flex-col items-center justify-center">
+                    <span class="text-sm font-semibold text-green-800">あなたの合計点</span>
+                    <span id="yourScore" class="text-4xl font-bold text-green-600">0</span>
+                </div>
+                <div class="bg-orange-100 p-4 rounded-lg flex flex-col items-center justify-center">
+                    <span class="text-sm font-semibold text-orange-800">パートナーの合計点</span>
+                    <span id="partnerScore" class="text-4xl font-bold text-orange-500">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-8 p-6 bg-slate-50 rounded-lg">
+            <h2 class="text-2xl font-bold text-center text-gray-700 mb-4">価値観レーダーチャート</h2>
+            <div class="relative h-[60vh] max-h-[500px]">
+                <canvas id="radarChart"></canvas>
+            </div>
+        </div>
+
+        <div class="text-center mt-8">
+            <button id="resetButton" class="bg-gray-500 text-white font-bold py-2 px-6 rounded-lg hover:bg-gray-600 transition-colors">評価をリセット</button>
+        </div>
+    </div>
+
+    <script>
+        // ★各項目に説明(description)を追加
+        let items = [
+            { id: 'budget', name: '予算', description: '総額や月々の支払いなど、金銭的な負担をどれだけ重視するか。' },
+            { id: 'location', name: '立地', description: '駅からの距離、通勤・通学の利便性、実家へのアクセスなど、場所の良さ。' },
+            { id: 'environment', name: '環境', description: '公園の近さ、治安、地域の雰囲気、学区、スーパーや病院などの周辺施設。' },
+            { id: 'size', name: '広さ', description: '部屋数、リビングの広さ、収納スペース、庭やバルコニーの有無など、物理的な広さ。' },
+            { id: 'layout', name: '間取り', description: '家事動線、生活動線、コンセントの位置、リモートワークのしやすさなど、間取りの使いやすさ。' },
+            { id: 'design', name: 'こだわり', description: 'デザインの好み、建物の性能（耐震、断熱）、最新設備など、こだわりたい部分。' },
+            { id: 'speed', name: 'スピード', description: '探し始めてから入居するまでの期間。早く新しい家に住みたいか。' }
+        ];
+
+        const checklistBody = document.getElementById('checklist-body');
+        let draggedItem = null;
+
+        function renderItems() {
+            checklistBody.innerHTML = '';
+            items.forEach((item) => {
+                const row = document.createElement('tr');
+                row.classList.add('draggable', 'select-none', 'border-b');
+                row.setAttribute('draggable', true);
+                row.dataset.itemId = item.id;
+                
+                let starsYou = '';
+                let starsPartner = '';
+                for (let i = 5; i >= 1; i--) {
+                    starsYou += `<input type="radio" id="you-${item.id}-${i}" name="you-${item.id}" value="${i}"><label for="you-${item.id}-${i}" class="text-3xl text-gray-300 cursor-pointer">★</label>`;
+                    starsPartner += `<input type="radio" id="partner-${item.id}-${i}" name="partner-${item.id}" value="${i}"><label for="partner-${item.id}-${i}" class="text-3xl text-gray-300 cursor-pointer">★</label>`;
+                }
+
+                // ★ツールチップの構造を追加
+                row.innerHTML = `
+                    <td class="p-2 text-center text-gray-400 cursor-move">
+                        <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" fill="currentColor" class="bi bi-grip-vertical inline-block" viewBox="0 0 16 16"><path d="M7 2a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm3 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM7 5a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm3 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zM7 8a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm3 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-3 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm3 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm-3 3a1 1 0 1 1-2 0 1 1 0 0 1 2 0zm3 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/></svg>
+                    </td>
+                    <td class="p-4 font-semibold">
+                        ${item.name}
+                        <div class="tooltip-container">
+                            <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" class="bi bi-info-circle text-gray-400" viewBox="0 0 16 16"><path d="M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z"/><path d="m8.93 6.588-2.29.287-.082.38.45.083c.294.055.492.14.654.295.16.155.242.38.242.642v3.275h1v-3.275a1.46 1.46 0 0 0-.125-.798zM8 4.5a1 1 0 1 0 0-2 1 1 0 0 0 0 2z"/></svg>
+                            <span class="tooltip-text">${item.description}</span>
+                        </div>
+                    </td>
+                    <td class="p-4"><div class="star-rating star-rating-green flex flex-row-reverse justify-center">${starsYou}</div></td>
+                    <td class="p-4"><div class="star-rating star-rating-orange flex flex-row-reverse justify-center">${starsPartner}</div></td>
+                    <td class="p-4 text-center text-2xl font-bold"></td>
+                `;
+                checklistBody.appendChild(row);
+            });
+            addEventListeners();
+        }
+        
+        function addEventListeners() {
+            document.querySelectorAll('.star-rating input').forEach(input => {
+                input.addEventListener('change', calculateResults);
+            });
+
+            checklistBody.addEventListener('dragstart', (e) => {
+                if(e.target.closest('.draggable')) {
+                    draggedItem = e.target.closest('.draggable');
+                    draggedItem.classList.add('opacity-50');
+                }
+            });
+
+            checklistBody.addEventListener('dragend', () => {
+                if(draggedItem) {
+                    draggedItem.classList.remove('opacity-50');
+                    draggedItem = null;
+                    updateItemsOrder();
+                }
+            });
+
+            checklistBody.addEventListener('dragover', e => {
+                e.preventDefault();
+                const afterElement = getDragAfterElement(checklistBody, e.clientY);
+                if (draggedItem) {
+                    if (afterElement == null) {
+                        checklistBody.appendChild(draggedItem);
+                    } else {
+                        checklistBody.insertBefore(draggedItem, afterElement);
+                    }
+                }
+            });
+        }
+
+        function getDragAfterElement(container, y) {
+            const draggableElements = [...container.querySelectorAll('.draggable:not(.opacity-50)')];
+            return draggableElements.reduce((closest, child) => {
+                const box = child.getBoundingClientRect();
+                const offset = y - box.top - box.height / 2;
+                if (offset < 0 && offset > closest.offset) {
+                    return { offset: offset, element: child };
+                } else {
+                    return closest;
+                }
+            }, { offset: Number.NEGATIVE_INFINITY }).element;
+        }
+        
+        function updateItemsOrder() {
+            const newOrder = [];
+            checklistBody.querySelectorAll('tr').forEach(row => {
+                const id = row.dataset.itemId;
+                const item = items.find(i => i.id === id);
+                if(item) newOrder.push(item);
+            });
+            items = newOrder;
+            calculateResults(); 
+        }
+
+        const radarChartCtx = document.getElementById('radarChart').getContext('2d');
+        let radarChart = new Chart(radarChartCtx, {
+            type: 'radar',
+            data: {
+                labels: items.map(item => item.name),
+                datasets: [
+                    {
+                        label: 'あなた',
+                        data: Array(items.length).fill(0),
+                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                        borderColor: 'rgba(16, 185, 129, 1)',
+                        borderWidth: 2
+                    },
+                    {
+                        label: 'パートナー',
+                        data: Array(items.length).fill(0),
+                        backgroundColor: 'rgba(249, 115, 22, 0.2)',
+                        borderColor: 'rgba(249, 115, 22, 1)',
+                        borderWidth: 2
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                scales: {
+                    r: {
+                        angleLines: { display: true },
+                        suggestedMin: 0,
+                        suggestedMax: 5,
+                        pointLabels: { font: { size: 14 } },
+                        ticks: { stepSize: 1, backdropColor: 'rgba(255, 255, 255, 0.75)' }
+                    }
+                },
+                plugins: { legend: { position: 'top' } }
+            }
+        });
+
+        function calculateResults() {
+            let yourTotal = 0;
+            let partnerTotal = 0;
+            const yourData = [];
+            const partnerData = [];
+
+            items.forEach(item => {
+                const yourRating = document.querySelector(`input[name="you-${item.id}"]:checked`);
+                const partnerRating = document.querySelector(`input[name="partner-${item.id}"]:checked`);
+                const yourValue = yourRating ? parseInt(yourRating.value) : 0;
+                const partnerValue = partnerRating ? parseInt(partnerRating.value) : 0;
+
+                yourData.push(yourValue);
+                partnerData.push(partnerValue);
+                yourTotal += yourValue;
+                partnerTotal += partnerValue;
+
+                const row = checklistBody.querySelector(`tr[data-item-id="${item.id}"]`);
+                const matchCell = row.querySelector('td:last-child');
+                
+                row.classList.remove('bg-blue-100', 'bg-yellow-100', 'bg-red-100');
+
+                if (yourValue > 0 && partnerValue > 0) {
+                    const diff = Math.abs(yourValue - partnerValue);
+                    if (diff === 0) {
+                        matchCell.innerHTML = `<span class="text-blue-500">●</span>`;
+                        row.classList.add('bg-blue-100');
+                    } else if (diff === 1) {
+                        matchCell.innerHTML = `<span class="text-yellow-500">▲</span>`;
+                        row.classList.add('bg-yellow-100');
+                    } else {
+                        matchCell.innerHTML = `<span class="text-red-500">×</span>`;
+                        row.classList.add('bg-red-100');
+                    }
+                } else {
+                    matchCell.innerHTML = '';
+                }
+            });
+
+            document.getElementById('yourScore').textContent = yourTotal;
+            document.getElementById('partnerScore').textContent = partnerTotal;
+            
+            radarChart.data.labels = items.map(item => item.name);
+            radarChart.data.datasets[0].data = yourData;
+            radarChart.data.datasets[1].data = partnerData;
+            radarChart.update();
+        }
+
+        document.getElementById('resetButton').addEventListener('click', () => {
+            document.querySelectorAll('input[type="radio"]').forEach(radio => {
+                radio.checked = false;
+            });
+            calculateResults();
+        });
+
+        renderItems();
+        calculateResults();
+    </script>
+</body>
+</html>
